@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Holly</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#23302b;--mute:#76837d;--acc:#3f7d6b;--acc2:#e4efe9;--line:#e6e2d9}
+@media (prefers-color-scheme:dark){:root{--bg:#161b19;--card:#1f2623;--ink:#e8efeb;--mute:#8a9892;--acc:#6bb59f;--acc2:#27332f;--line:#2c3733}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;padding-bottom:76px}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0 0 8px}
+.mute{color:var(--mute);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:#fff;width:100%;cursor:pointer}
+button.ghost{background:var(--acc2);color:var(--ink)}
+button:disabled{opacity:.5}
+.chips{display:flex;gap:8px;margin:10px 0}
+.chip{flex:1;text-align:center;padding:10px;border-radius:12px;background:var(--acc2);cursor:pointer;border:2px solid transparent}
+.chip.on{border-color:var(--acc)}
+label{display:block;margin:12px 0 2px;font-size:14px}
+input[type=range]{width:100%}
+input[type=text],input[type=number],input[type=time],textarea{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.val{float:right;font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav a{flex:1;text-align:center;padding:14px 4px;color:var(--mute);font-size:13px;cursor:pointer}
+nav a.on{color:var(--acc);font-weight:600}
+#circleWrap{height:260px;display:flex;align-items:center;justify-content:center}
+#circle{width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,var(--acc) 0%,var(--acc2) 100%);transform:scale(.6);transition:transform 1s linear}
+.big{font-size:44px;text-align:center;font-variant-numeric:tabular-nums}
+.phase{text-align:center;font-size:20px;min-height:56px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.pos{color:var(--acc);font-weight:600}.neg{color:#c0504d;font-weight:600}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav>
+  <a data-t="today" class="on">Сегодня</a><a data-t="log">Журнал</a>
+  <a data-t="team">Команда</a><a data-t="set">Настройки</a>
+</nav>
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+const INIT = (tg && tg.initData) || "";
+const DEMO = !INIT;
+if (tg) { tg.ready(); tg.expand(); }
+
+// ---------- практики ----------
+// type: in (круг растёт), out (сжимается), hold, text (подсказка без анимации)
+const P = {
+  cyclic_sigh: {name:"Циклический вздох", durs:[60,180,300],
+    desc:"Два вдоха носом подряд и долгий выдох ртом. Быстро снижает возбуждение.",
+    phases:[{t:"Вдох носом",s:2,type:"in"},{t:"Ещё короткий вдох",s:1,type:"in"},{t:"Долгий выдох ртом",s:6,type:"out"}]},
+  resonance: {name:"Резонансное дыхание 6/мин", durs:[180,300,600],
+    desc:"Вдох 5 секунд, выдох 5 секунд. Ровный ритм, без пауз.",
+    phases:[{t:"Вдох",s:5,type:"in"},{t:"Выдох",s:5,type:"out"}]},
+  bhramari: {name:"Гудение (Бхрамари)", durs:[60,180,300],
+    desc:"Вдох носом, на выдохе тихо гуди «м-м-м». Почувствуй вибрацию в голове.",
+    phases:[{t:"Вдох носом",s:4,type:"in"},{t:"Гудим «м-м-м»",s:8,type:"out"}]},
+  who_notices: {name:"Кто замечает?", durs:[180,300,600],
+    desc:"Замечай мысли и ощущения. Затем спрашивай: кто это замечает?",
+    phases:[{t:"Заметь, что сейчас есть: мысль, ощущение, звук",s:15,type:"text"},{t:"Кто это замечает?",s:15,type:"text"}]},
+  awe: {name:"Пауза трепета", durs:[60],
+    desc:"Минута, чтобы найти что-то огромное или красивое и просто смотреть.",
+    phases:[{t:"Найди взглядом что-то большое или красивое: небо, окно, дерево",s:20,type:"text"},{t:"Смотри и дыши спокойно",s:40,type:"hold"}]},
+  control: {name:"Контроль: просто посидеть", durs:[90],
+    desc:"Ничего не делай 90 секунд. Это нужно, чтобы честно сравнить практики.",
+    phases:[{t:"Сиди спокойно, ничего не делай",s:90,type:"text"}]}
+};
+const PRACTICE_IDS = ["cyclic_sigh","resonance","bhramari","who_notices","awe"];
+
+// ---------- API / демо-режим ----------
+function demoDB(){ try{return JSON.parse(localStorage.holly||"null")||init()}catch(e){return init()}
+  function init(){return {start:new Date().toISOString().slice(0,10),sessions:[],remind_time:"09:00",remind_on:true}}}
+function demoSave(d){ localStorage.holly = JSON.stringify(d); }
+function hash(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h}
+function demoPlan(d){
+  const today=new Date().toISOString().slice(0,10);
+  const n=Math.floor((new Date(today)-new Date(d.start))/864e5)+1;
+  if(n%7==0) return {day_n:n,kind:"transfer",practice:null};
+  if(n%4==0) return {day_n:n,kind:"control",practice:"control"};
+  return {day_n:n,kind:"practice",practice:PRACTICE_IDS[hash(today)%PRACTICE_IDS.length]};
+}
+async function api(path, method="GET", body){
+  if(DEMO){
+    const d=demoDB(), today=new Date().toISOString().slice(0,10);
+    if(path==="me") return {user:{name:"Демо",remind_time:d.remind_time,remind_on:d.remind_on,in_team:false},
+      today:demoPlan(d), done_today:d.sessions.some(s=>s.day===today)};
+    if(path==="sessions"&&method==="GET") return [...d.sessions].reverse();
+    if(path==="sessions"){d.sessions.push({...body,day:today,created_at:new Date().toISOString()});demoSave(d);return {ok:1}}
+    if(path==="settings"){Object.assign(d,Object.fromEntries(Object.entries(body).filter(([k,v])=>v!=null)));demoSave(d);return {ok:1}}
+    if(path==="team") return {in_team:false};
+    throw new Error("demo");
+  }
+  const r=await fetch("/api/"+path,{method,headers:{"Content-Type":"application/json","X-Init-Data":INIT},
+    body:body?JSON.stringify(body):undefined});
+  if(!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+// ---------- состояние ----------
+let ME=null, TAB="today", RUN=null;
+const $=s=>document.querySelector(s), app=$("#app");
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function buzz(){ try{ tg?.HapticFeedback?.impactOccurred("light") }catch(e){} try{ navigator.vibrate&&navigator.vibrate(30) }catch(e){} }
+function slider(id,label,val=5){return `<label>${label}<span class="val" id="${id}v">${val}</span></label>
+  <input type="range" id="${id}" min="1" max="10" value="${val}" oninput="$('#${id}v').textContent=this.value">`}
+
+// ---------- экран «Сегодня» ----------
+let DRAFT={dur:null,pid:null};
+function viewToday(){
+  const t=ME.today;
+  if(ME.done_today && !RUN) {
+    app.innerHTML=`<h1>День ${t.day_n}</h1><div class="card"><h2>Сегодня уже сделано</h2>
+      <p class="mute">Можно сделать ещё одну практику, но в статистику дня попадает каждая сессия.</p>
+      <button class="ghost" onclick="DRAFT.pid=null;ME.done_today=false;viewToday()">Ещё одну</button></div>`;return;
+  }
+  if(RUN) return;
+  let pid=DRAFT.pid||t.practice, kind=t.kind;
+  const head=kind==="transfer"
+    ? `<div class="card"><h2>День ${t.day_n}: тест без пейсера</h2>
+       <p class="mute">Выбери любую практику и сделай её по памяти, без анимации круга. Проверяем, что навык перенёсся.</p>
+       <div class="chips" style="flex-wrap:wrap">${PRACTICE_IDS.map(i=>`<div class="chip ${pid===i?"on":""}" onclick="DRAFT.pid='${i}';DRAFT.dur=null;viewToday()">${P[i].name}</div>`).join("")}</div></div>`
+    : "";
+  if(!pid){ app.innerHTML=head; return; }
+  const p=P[pid], dur=DRAFT.dur||p.durs[0];
+  app.innerHTML=`<h1>День ${t.day_n}</h1>
+  <p class="mute">${kind==="control"?"Контрольный день":kind==="transfer"?"Тест переноса":"Практика дня"}</p>${head}
+  <div class="card"><h2>${p.name}</h2><p>${p.desc}</p>
+  <div class="chips">${p.durs.map(d=>`<div class="chip ${d===dur?"on":""}" onclick="DRAFT.dur=${d};viewToday()">${d>=60?(d/60).toString().replace(".",",")+" мин":d+" с"}</div>`).join("")}</div>
+  ${slider("sb","Стресс сейчас (1 спокойно, 10 максимум)")}
+  ${slider("eb","Энергия сейчас",5)}
+  <label>Пульс (по желанию)</label><input type="number" id="pb" inputmode="numeric" placeholder="уд/мин">
+  <p></p><button onclick="startRun('${pid}',${dur},'${kind}')">Начать</button></div>`;
+}
+function startRun(pid,dur,kind){
+  RUN={pid,dur,kind,before:{stress_before:+$("#sb").value,energy_before:+$("#eb").value,
+    pulse_before:+$("#pb").value||null},t0:Date.now(),last:-1};
+  const nopace=kind==="transfer";
+  app.innerHTML=`<div class="card"><div id="circleWrap"><div id="circle" ${nopace?'style="display:none"':""}></div></div>
+    <div class="phase" id="phase">${nopace?"Делай практику по памяти":""}</div><div class="big" id="timer"></div>
+    <p></p><button class="ghost" onclick="finishRun(true)">Закончить</button></div>`;
+  RUN.iv=setInterval(tick,100); tick();
+}
+function tick(){
+  const p=P[RUN.pid], el=(Date.now()-RUN.t0)/1000, left=Math.max(0,RUN.dur-Math.floor(el));
+  $("#timer").textContent=String(Math.floor(left/60)).padStart(2,"0")+":"+String(left%60).padStart(2,"0");
+  if(el>=RUN.dur) return finishRun(false);
+  if(RUN.kind==="transfer") return;
+  const cycle=p.phases.reduce((a,x)=>a+x.s,0); let m=el%cycle, i=0;
+  while(m>=p.phases[i].s){m-=p.phases[i].s;i++}
+  if(RUN.last!==i){ RUN.last=i; const ph=p.phases[i]; buzz();
+    $("#phase").textContent=ph.t; const c=$("#circle");
+    c.style.transition=`transform ${ph.s}s linear`;
+    requestAnimationFrame(()=>{c.style.transform=`scale(${ph.type==="in"?1:ph.type==="out"?.6:.8})`}); }
+}
+function finishRun(early){
+  clearInterval(RUN.iv); RUN.elapsed=Math.round((Date.now()-RUN.t0)/1000); buzz();
+  app.innerHTML=`<div class="card"><h2>Как сейчас?</h2>
+    ${slider("sa","Стресс",RUN.before.stress_before)}${slider("ea","Энергия",RUN.before.energy_before)}
+    <label>Пульс (по желанию)</label><input type="number" id="pa" inputmode="numeric" placeholder="уд/мин">
+    <label>Заметка</label><textarea id="nt" rows="2"></textarea><p></p>
+    <button onclick="saveRun()">Сохранить</button></div>`;
+}
+async function saveRun(){
+  const b={practice:RUN.pid,kind:RUN.kind,duration_sec:RUN.elapsed,...RUN.before,
+    stress_after:+$("#sa").value,energy_after:+$("#ea").value,pulse_after:+$("#pa").value||null,note:$("#nt").value};
+  try{ await api("sessions","POST",b); }catch(e){ alert("Не удалось сохранить: "+e.message); return; }
+  const d=b.stress_before-b.stress_after; RUN=null; DRAFT={dur:null,pid:null};
+  ME.done_today=true;
+  app.innerHTML=`<div class="card"><h2>Готово</h2><p>Стресс изменился на <b class="${d>0?"pos":"neg"}">${d>0?"−"+d:d<0?"+"+(-d):"0"}</b>.</p>
+    <p class="mute">Через 30 дней сравним каждую практику с контролем.</p></div>`;
+}
+
+// ---------- журнал ----------
+async function viewLog(){
+  const rows=await api("sessions"); const stat={};
+  rows.forEach(r=>{const k=r.practice;(stat[k]=stat[k]||[]).push(r.stress_before-r.stress_after)});
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length, ctl=stat.control?avg(stat.control):null;
+  app.innerHTML=`<h1>Журнал</h1><div class="card"><h2>Δ стресса по практикам</h2>
+    <table><tr><th>Практика</th><th>n</th><th>Δ</th><th>vs контроль</th></tr>
+    ${Object.entries(stat).map(([k,a])=>{const m=avg(a);const diff=ctl==null||k==="control"?"":(m-ctl).toFixed(1);
+      return `<tr><td>${esc(P[k]?.name||k)}</td><td>${a.length}</td><td>${m.toFixed(1)}</td><td class="${diff>0?"pos":""}">${diff===""?"–":(diff>0?"+":"")+diff}</td></tr>`}).join("")||"<tr><td colspan=4 class=mute>Пока пусто</td></tr>"}
+    </table><p class="mute">Δ = стресс до − после. Больше значит сильнее успокаивает.</p></div>
+    <div class="card"><h2>Сессии</h2>${rows.slice(0,30).map(r=>`<p style="margin:6px 0"><b>${esc(r.day)}</b> ${esc(P[r.practice]?.name||r.practice)}: ${r.stress_before}→${r.stress_after}${r.note?` <span class="mute">· ${esc(r.note)}</span>`:""}</p>`).join("")||'<p class="mute">Пока нет сессий</p>'}</div>
+    <button class="ghost" onclick='exportCsv()'>Экспорт CSV</button>`;
+  window._rows=rows;
+}
+function exportCsv(){
+  const cols=["day","practice","kind","duration_sec","stress_before","stress_after","energy_before","energy_after","pulse_before","pulse_after","note"];
+  const csv=[cols.join(",")].concat((window._rows||[]).map(r=>cols.map(c=>JSON.stringify(r[c]??"")).join(","))).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));
+  a.download="holly.csv"; a.click();
+}
+
+// ---------- команда ----------
+async function viewTeam(){
+  const t=await api("team");
+  if(!t.in_team){
+    app.innerHTML=`<h1>Команда</h1><div class="card"><p>Вступи в команду, чтобы видеть общую статистику практик.</p>
+      ${DEMO?'<p class="mute">В демо-режиме недоступно.</p>':`<input type="text" id="code" placeholder="Код команды"><p></p><button onclick="joinTeam()">Вступить</button>`}</div>`;return;
+  }
+  const ctl=(t.stats.find(s=>s.practice==="control")||{}).delta;
+  app.innerHTML=`<h1>Команда</h1><p class="mute">Участников: ${t.size}</p><div class="card"><table>
+    <tr><th>Практика</th><th>n</th><th>Δ</th><th>vs контроль</th></tr>
+    ${t.stats.map(s=>{const d=ctl==null||s.practice==="control"?"–":(s.delta-ctl).toFixed(1);
+    return `<tr><td>${esc(P[s.practice]?.name||s.practice)}</td><td>${s.n}</td><td>${s.delta}</td><td>${d}</td></tr>`}).join("")}</table></div>`;
+}
+async function joinTeam(){ try{await api("team/join","POST",{code:$("#code").value});viewTeam()}catch(e){alert("Неверный код")} }
+
+// ---------- настройки ----------
+function viewSet(){
+  app.innerHTML=`<h1>Настройки</h1><div class="card"><label>Время напоминания</label>
+    <input type="time" id="rt" value="${ME.user.remind_time}"><label><input type="checkbox" id="ro" ${ME.user.remind_on?"checked":""}> Напоминать раз в день</label>
+    <p></p><button onclick="saveSet()">Сохранить</button>
+    ${DEMO?'<p class="mute">Демо-режим: данные хранятся только в этом браузере.</p>':""}</div>`;
+}
+async function saveSet(){
+  await api("settings","POST",{remind_time:$("#rt").value,remind_on:$("#ro").checked});
+  ME.user.remind_time=$("#rt").value; ME.user.remind_on=$("#ro").checked; alert("Сохранено");
+}
+
+// ---------- навигация ----------
+async function show(t){
+  if(RUN) return;
+  TAB=t; document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.t===t));
+  try{ if(t==="today") viewToday(); else if(t==="log") await viewLog(); else if(t==="team") await viewTeam(); else viewSet(); }
+  catch(e){ app.innerHTML=`<div class="card">Ошибка: ${esc(e.message)}</div>` }
+}
+document.querySelectorAll("nav a").forEach(a=>a.onclick=()=>show(a.dataset.t));
+(async()=>{ try{ ME=await api("me"); show("today"); }catch(e){ app.innerHTML=`<div class="card">Не удалось войти: ${esc(e.message)}</div>` } })();
+</script>
+</body>
+</html>
